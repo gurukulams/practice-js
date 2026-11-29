@@ -314,7 +314,7 @@ function outputFileName(questionNumber, language) {
 
   return language === "en"
     ? `q${number}.md`
-    : `q${number}-${language}.md`;
+    : `q${number}_${language}.md`;
 }
 
 async function main() {
