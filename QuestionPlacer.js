@@ -8,7 +8,7 @@
  * ## Usage
  *
  * ```
- * node QuestionPlacer.js --depth <number> --tags <tag1,tag2,...> <filename.md>
+ * node QuestionPlacer.js [--depth <number>] [--tags <tag1,tag2,...>] <filename.md>
  * ```
  *
  * ## Arguments
@@ -19,7 +19,7 @@
  * | `--depth <n>`     | no       | Minimum folder depth under `questions/` offered as targets.         |
  * |                   |          | Non-negative integer. Default: `2`.                                 |
  * | `--tags <a,b,c>`  | no       | Comma-separated tags written to each file's frontmatter.            |
- * |                   |          | Default: the source file name without `.md` (e.g. `2021`).          |
+ * |                   |          | There is no default: without `--tags`, no `tags` key is written.    |
  * | `-h`, `--help`    | no       | Print usage and exit.                                               |
  *
  * `--depth=2` and `--tags=a,b` (equals form) are also accepted. Flags may
@@ -44,6 +44,24 @@
  * ```
  * Every folder at `--depth` or deeper is listed for selection.
  *
+ * When `--depth` is passed explicitly, the shared leading path is hidden in
+ * the folder list to reduce noise: the first `depth - 1` levels under
+ * `questions/` are stripped. With `--depth 2`, `questions/science/physics`
+ * is listed as `physics` and `questions/science/physics/wave-optics` as
+ * `physics/wave-optics`. If stripping would make two entries look identical,
+ * those entries are shown with their full path instead. Without `--depth`,
+ * full paths are shown.
+ *
+ * ## Duplicate detection
+ *
+ * After a folder is chosen, every `.md` file in it is checked. Each file's
+ * body (everything after the frontmatter) and the question description are
+ * trimmed and have trailing `?` characters removed (so `field?` and
+ * `field ?` are equal). If the file's body then starts with the question
+ * description, the question is reported as already present and is skipped
+ * for all languages. Nothing is overwritten and no further prompts are shown
+ * for that question.
+ *
  * ## Language files
  *
  * Translations live next to the English file and are discovered by name:
@@ -67,6 +85,9 @@
  * qNNN_ta.md    (Tamil), ...
  * ```
  *
+ * If a file with the same name exists but holds a different question, you are
+ * asked whether to overwrite it.
+ *
  * Question types: 1 = Choose the Best, 2 = Multiple Choice,
  * 3 = Match the Following.
  *
@@ -82,13 +103,12 @@
  
  const ROOT = path.resolve("questions");
  
- const USAGE = `Usage: node QuestionPlacer.js --depth <number> --tags <tag1,tag2,...> <filename.md>
+ const USAGE = `Usage: node QuestionPlacer.js [--depth <number>] [--tags <tag1,tag2,...>] <filename.md>
  
  Options:
-   --depth <number>      Minimum folder depth under questions/ (default: 2)
-   --tags  <a,b,c>      Comma-separated tags for frontmatter
-                         (default: source file name without .md)
-   -h, --help            Show this help`;
+   --depth <number>     Minimum folder depth under questions/ (default: 2)
+   --tags  <a,b,c>      Comma-separated tags for frontmatter (no default)
+   -h, --help           Show this help`;
  
  function fail(message) {
    console.error(`ERROR: ${message}\n`);
@@ -98,7 +118,12 @@
  
  /**
   * Parse and validate command line arguments.
-  * @returns {{ englishFile: string, depth: number, tags: string[] | null }}
+  * @returns {{
+  *   englishFile: string,
+  *   depth: number,
+  *   depthExplicit: boolean,
+  *   tags: string[]
+  * }}
   */
  function parseCli() {
    let parsed;
@@ -128,13 +153,14 @@
      fail("Exactly one <filename.md> is required.");
    }
  
+   const depthExplicit = values.depth !== undefined;
    const depthArg = values.depth ?? "2";
  
    if (!/^\d+$/.test(depthArg)) {
      fail("--depth must be a non-negative integer.");
    }
  
-   let tags = null;
+   let tags = [];
  
    if (values.tags !== undefined) {
      tags = [
@@ -157,15 +183,16 @@
      fail(`File not found: ${englishFile}`);
    }
  
-   return { englishFile, depth: Number(depthArg), tags };
+   return { englishFile, depth: Number(depthArg), depthExplicit, tags };
  }
  
  const cli = parseCli();
  
  const DEPTH = cli.depth;
+ const DEPTH_EXPLICIT = cli.depthExplicit;
+ const TAGS = cli.tags;
  const absoluteEnglishFile = path.resolve(cli.englishFile);
- const sourceTag = path.basename(absoluteEnglishFile, ".md");
- const TAGS = cli.tags ?? [sourceTag];
+ const sourceName = path.basename(absoluteEnglishFile, ".md");
  
  const rl = readline.createInterface({
    input: process.stdin,
@@ -198,7 +225,7 @@
      en: absoluteEnglishFile,
    };
  
-   const prefix = `${sourceTag}_`;
+   const prefix = `${sourceName}_`;
  
    for (const file of files) {
      if (!file.startsWith(prefix) || !file.endsWith(".md")) {
@@ -317,12 +344,51 @@
    return folders.sort();
  }
  
- async function chooseFolder(folders) {
+ /*
+  * Build the labels shown in the folder list.
+  *
+  * Without an explicit --depth, labels are the full path relative to the
+  * current directory. With --depth, the first (depth - 1) levels under
+  * questions/ are stripped so the shared prefix is not repeated on every
+  * line. Labels that would collide after stripping fall back to the full path.
+  */
+ function buildFolderLabels(folders) {
+   const fullLabels = folders.map((folder) =>
+     path.relative(process.cwd(), folder)
+   );
+ 
+   if (!DEPTH_EXPLICIT) {
+     return fullLabels;
+   }
+ 
+   const strip = Math.max(DEPTH - 1, 0);
+ 
+   const shortLabels = folders.map((folder) => {
+     const segments = path
+       .relative(ROOT, folder)
+       .split(path.sep)
+       .filter(Boolean);
+ 
+     return segments.slice(strip).join("/") || path.basename(ROOT);
+   });
+ 
+   const counts = new Map();
+ 
+   for (const label of shortLabels) {
+     counts.set(label, (counts.get(label) ?? 0) + 1);
+   }
+ 
+   return shortLabels.map((label, index) =>
+     counts.get(label) > 1 ? fullLabels[index] : label
+   );
+ }
+ 
+ async function chooseFolder(folders, labels) {
    console.log("\nAvailable folders:");
  
-   folders.forEach((folder, index) => {
+   folders.forEach((_, index) => {
      console.log(
-       `${String(index + 1).padStart(3, " ")}. ${path.relative(process.cwd(), folder)}`
+       `${String(index + 1).padStart(3, " ")}. ${labels[index]}`
      );
    });
  
@@ -340,6 +406,60 @@
  
      console.log("Invalid selection. Try again.");
    }
+ }
+ 
+ /*
+  * Return the body of a question file: everything after the YAML
+  * frontmatter (if any), with line endings normalised and trimmed.
+  */
+ function readQuestionBody(file) {
+   const content = fs.readFileSync(file, "utf8");
+ 
+   return content
+     .replace(/^\uFEFF/, "")
+     .replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "")
+     .replace(/\r\n/g, "\n")
+     .trim();
+ }
+ 
+ /*
+  * Normalise a question description for duplicate detection: unify line
+  * endings, then trim whitespace and any trailing "?" characters (so
+  * "field?" and "field ?" compare the same).
+  */
+ function normalizeForMatch(text) {
+   return text.replace(/\r\n/g, "\n").replace(/[\s?]+$/, "").trim();
+ }
+ 
+ /*
+  * Look for a file in `folder` whose body starts with the question
+  * description, after both are normalised (see normalizeForMatch).
+  * Returns the matching file name, or null.
+  */
+ function findDuplicateQuestion(folder, questionText) {
+   const target = normalizeForMatch(questionText);
+ 
+   const entries = fs.readdirSync(folder, { withFileTypes: true });
+ 
+   for (const entry of entries) {
+     if (!entry.isFile() || !entry.name.endsWith(".md")) {
+       continue;
+     }
+ 
+     try {
+       const body = normalizeForMatch(
+         readQuestionBody(path.join(folder, entry.name))
+       );
+ 
+       if (target && body.startsWith(target)) {
+         return entry.name;
+       }
+     } catch {
+       // Unreadable file: ignore it for duplicate detection.
+     }
+   }
+ 
+   return null;
  }
  
  async function chooseQuestionType() {
@@ -416,7 +536,11 @@
  }
  
  function buildFrontmatter(question, type, answerIndexes, matches) {
-   let frontmatter = `---\ntags:\n${yamlList(TAGS)}\n`;
+   let frontmatter = "---\n";
+ 
+   if (TAGS.length > 0) {
+     frontmatter += `tags:\n${yamlList(TAGS)}\n`;
+   }
  
    if (type === 1) {
      const choices = question.options.filter(
@@ -507,9 +631,11 @@
      );
    }
  
+   const folderLabels = buildFolderLabels(folders);
+ 
    console.log(`\nFound ${englishQuestions.length} questions.`);
    console.log(`Folder depth: ${DEPTH}`);
-   console.log(`Tags: ${TAGS.join(", ")}`);
+   console.log(`Tags: ${TAGS.length > 0 ? TAGS.join(", ") : "(none)"}`);
    console.log(`Languages: ${Object.keys(languages).join(", ")}`);
  
    for (let i = 0; i < englishQuestions.length; i++) {
@@ -526,7 +652,21 @@
        console.log(`  ${index + 1}. ${option}`);
      });
  
-     const folder = await chooseFolder(folders);
+     const folder = await chooseFolder(folders, folderLabels);
+ 
+     const duplicate = findDuplicateQuestion(
+       folder,
+       englishQuestion.question
+     );
+ 
+     if (duplicate) {
+       console.log(
+         `\nSKIPPED: Question ${questionNumber} already exists in ` +
+         `${path.relative(process.cwd(), folder)} (${duplicate}).`
+       );
+       continue;
+     }
+ 
      const type = await chooseQuestionType();
  
      let answerIndexes = [];
