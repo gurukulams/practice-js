@@ -20,6 +20,7 @@
  * |                   |          | Non-negative integer. Default: `2`.                                 |
  * | `--tags <a,b,c>`  | no       | Comma-separated tags written to each file's frontmatter.            |
  * |                   |          | There is no default: without `--tags`, no `tags` key is written.    |
+ * |                   |          | Also merged into existing files when a duplicate is found.          |
  * | `-h`, `--help`    | no       | Print usage and exit.                                               |
  *
  * `--depth=2` and `--tags=a,b` (equals form) are also accepted. Flags may
@@ -58,9 +59,17 @@
  * body (everything after the frontmatter) and the question description are
  * trimmed and have trailing `?` characters removed (so `field?` and
  * `field ?` are equal). If the file's body then starts with the question
- * description, the question is reported as already present and is skipped
- * for all languages. Nothing is overwritten and no further prompts are shown
- * for that question.
+ * description, the question is reported as already present and no new files
+ * are created for it. No further prompts are shown for that question.
+ *
+ * If `--tags` was given, the tags are merged into the existing files instead:
+ * for each language, the existing file whose body matches that language's
+ * question gets the tags added to its frontmatter. Tags already present
+ * (compared case-insensitively) are not repeated, existing tags are kept, and
+ * the rest of the file is left untouched. A `tags` key is created if the file
+ * has none. Inline (`tags: [a, b]`) and comma-separated values are rewritten
+ * as a block list when new tags are added. Languages with no matching file
+ * are reported and left alone.
  *
  * ## Language files
  *
@@ -462,6 +471,107 @@
    return null;
  }
  
+ function parseTagValue(raw) {
+   const value = raw.trim();
+ 
+   return /^(["']).*\1$/.test(value) ? value.slice(1, -1).trim() : value;
+ }
+ 
+ /*
+  * Merge `newTags` into the frontmatter `tags` of a Markdown file's content.
+  *
+  * - Supports block lists, inline lists ([a, b]) and comma-separated scalars.
+  * - Tags already present (case-insensitive) are not added again.
+  * - If there is no `tags` key (or no frontmatter), one is created.
+  * - Everything else in the file is left untouched.
+  *
+  * Returns { content, added }, where `added` lists the tags actually added.
+  */
+ function mergeTags(content, newTags) {
+   const eol = content.includes("\r\n") ? "\r\n" : "\n";
+   const toLine = (tag) => `  - ${JSON.stringify(tag)}`;
+ 
+   const match = content.match(
+     /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?:\r?\n|$))/
+   );
+ 
+   if (!match) {
+     const block =
+       `---${eol}tags:${eol}${newTags.map(toLine).join(eol)}${eol}---${eol}${eol}`;
+ 
+     return { content: block + content, added: [...newTags] };
+   }
+ 
+   const [whole, open, frontmatterBody, close] = match;
+   const rest = content.slice(whole.length);
+   const lines = frontmatterBody.split(/\r?\n/);
+   const tagsIndex = lines.findIndex((line) => /^tags\s*:/.test(line));
+ 
+   let added;
+ 
+   if (tagsIndex === -1) {
+     added = [...newTags];
+     lines.unshift("tags:", ...added.map(toLine));
+   } else {
+     const inlineValue = lines[tagsIndex].replace(/^tags\s*:/, "").trim();
+     const isBlock = inlineValue === "";
+     const existing = [];
+     let lastIndex = tagsIndex;
+ 
+     if (isBlock) {
+       let j = tagsIndex + 1;
+ 
+       while (j < lines.length && /^\s*-\s*/.test(lines[j])) {
+         existing.push(parseTagValue(lines[j].replace(/^\s*-\s*/, "")));
+         j++;
+       }
+ 
+       lastIndex = j - 1;
+     } else {
+       const inner =
+         inlineValue.startsWith("[") && inlineValue.endsWith("]")
+           ? inlineValue.slice(1, -1)
+           : inlineValue;
+ 
+       existing.push(...inner.split(",").map(parseTagValue).filter(Boolean));
+     }
+ 
+     const seen = new Set(existing.map((tag) => tag.toLowerCase()));
+ 
+     added = newTags.filter((tag) => {
+       const key = tag.toLowerCase();
+ 
+       if (seen.has(key)) {
+         return false;
+       }
+ 
+       seen.add(key);
+       return true;
+     });
+ 
+     if (added.length === 0) {
+       return { content, added: [] };
+     }
+ 
+     if (isBlock) {
+       lines.splice(lastIndex + 1, 0, ...added.map(toLine));
+     } else {
+       lines.splice(
+         tagsIndex,
+         1,
+         "tags:",
+         ...existing.map(toLine),
+         ...added.map(toLine)
+       );
+     }
+   }
+ 
+   return {
+     content: open + lines.join(eol) + close + rest,
+     added,
+   };
+ }
+ 
  async function chooseQuestionType() {
    console.log("\nQuestion type:");
    console.log("1. Choose the Best");
@@ -664,6 +774,37 @@
          `\nSKIPPED: Question ${questionNumber} already exists in ` +
          `${path.relative(process.cwd(), folder)} (${duplicate}).`
        );
+ 
+       if (TAGS.length > 0) {
+         for (const [language, questions] of Object.entries(allQuestions)) {
+           const existingName =
+             language === "en"
+               ? duplicate
+               : findDuplicateQuestion(folder, questions[i].question);
+ 
+           if (!existingName) {
+             console.log(
+               `  [${language}] No existing file found; tags not applied.`
+             );
+             continue;
+           }
+ 
+           const existingPath = path.join(folder, existingName);
+           const original = fs.readFileSync(existingPath, "utf8");
+           const { content, added } = mergeTags(original, TAGS);
+ 
+           if (added.length === 0) {
+             console.log(`  [${language}] ${existingName}: tags already present.`);
+             continue;
+           }
+ 
+           fs.writeFileSync(existingPath, content, "utf8");
+           console.log(
+             `  [${language}] ${existingName}: added tags ${added.join(", ")}.`
+           );
+         }
+       }
+ 
        continue;
      }
  
