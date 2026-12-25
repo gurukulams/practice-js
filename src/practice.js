@@ -994,9 +994,8 @@ export default class PracticeMaker {
     document.getElementById('quizResults')?.remove();
     document.getElementById('backToResultsBtn')?.remove();
 
-    // Reuse the current list so the question order stays the same.
-    // This also clears the answers and restarts the timer.
-    this._renderQuestions(this.questions);
+    // Reloading reshuffles, clears the answers and restarts the timer.
+    return this.loadQuestions();
   }
 
   _showResultQuestion(index) {
