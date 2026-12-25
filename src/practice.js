@@ -170,6 +170,7 @@ export default class PracticeMaker {
     data-quiz-complete="Quiz complete! Score:"
     data-time-used="Time used:"
     data-back-to-results="Back to results"
+    data-try-again="Try Again"
  ></div>
             `;
 
@@ -415,6 +416,8 @@ export default class PracticeMaker {
     this.currentQuestionIndex = 0;
     this.userAnswers = {};
     this.results = [];
+    // Forget the question on screen so its old answer is not carried over.
+    this.questionPane.question = null;
 
     const mode = this._options.mode;
     const hasQuestions = questions.length > 0;
@@ -975,8 +978,24 @@ export default class PracticeMaker {
       ul.appendChild(li);
     });
 
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.id = 'quizRetryBtn';
+    retryBtn.className = 'btn btn-primary d-block mx-auto mt-3';
+    retryBtn.textContent = this._labels.tryAgain;
+    retryBtn.addEventListener('click', () => this.restartQuiz());
+    resultsDiv.appendChild(retryBtn);
+
     content.classList.add('d-none');
     root.appendChild(resultsDiv);
+  }
+
+  restartQuiz() {
+    document.getElementById('quizResults')?.remove();
+    document.getElementById('backToResultsBtn')?.remove();
+
+    // Reloading reshuffles, clears the answers and restarts the timer.
+    return this.loadQuestions();
   }
 
   _showResultQuestion(index) {
