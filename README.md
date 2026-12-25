@@ -1,6 +1,6 @@
 # PracticeMaker
 
-A lightweight, configurable JavaScript library for building interactive question-based learning experiences.
+A lightweight, configurable JavaScript library for building interactive question-based learning experiences for practice
 
 PracticeMaker supports **Practice, Quiz, and Edit modes**, with question loading, filtering, navigation, answer verification, timers, and question authoring.
 
