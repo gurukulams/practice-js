@@ -15,6 +15,9 @@ const hasRepoUrl = (value) =>
   Array.isArray(value) ? value.length > 0 : Boolean(value);
 
 export default class PracticeMaker {
+  // IDs of questions already shown, so a retry can pick different ones.
+  _seenIds = new Set();
+
   constructor(_contentRoot, _options) {
     this._options = this._normalizeOptions(_options);
     this.questionLoader = new QuestionLoader(this._loaderOptions());
@@ -262,7 +265,8 @@ export default class PracticeMaker {
       includeUserQuestions: o.includeUserQuestions,
       source: o.source,
       complexity: o.complexity,
-      maxQuestions: o.maxQ,
+      // No limit here: _pickQuestions() applies maxQ to the full pool.
+      maxQuestions: null,
       tags: o.tags,
       shuffle: o.shuffleQuestions,
     };
@@ -362,13 +366,28 @@ export default class PracticeMaker {
       });
 
       this.originalQuestions = this.questionLoader.originalQuestions;
-      this._renderQuestions(questions);
+      this._renderQuestions(this._pickQuestions(questions));
       return this;
 
     } catch (error) {
       this._options.error?.(`Failed to load questions: ${error.message}`);
       throw error;
     }
+  }
+
+  _pickQuestions(pool) {
+    const max = Number(this._options.maxQ);
+    if (!max || pool.length <= max) return pool;
+
+    const unseen = this.shuffle(pool.filter(q => !this._seenIds.has(q.id)));
+    const seen = this.shuffle(pool.filter(q => this._seenIds.has(q.id)));
+    const picked = [...unseen, ...seen].slice(0, max);
+
+    // Every question has been used: start a new round.
+    if (unseen.length < max) this._seenIds.clear();
+    picked.forEach(q => this._seenIds.add(q.id));
+
+    return picked;
   }
 
   shuffle(array) {
