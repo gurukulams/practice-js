@@ -220,10 +220,10 @@ export default class PracticeMaker {
     this._resetUI();
     this.ready =
       hasRepoUrl(this._options.categories) ||
-      Array.isArray(this._options.questions) ||
-      this._options.includeUserQuestions
-      ? this.loadQuestions()
-      : Promise.resolve(this);
+        Array.isArray(this._options.questions) ||
+        this._options.includeUserQuestions
+        ? this.loadQuestions()
+        : Promise.resolve(this);
   }
 
   _normalizeOptions(options = {}) {
@@ -238,7 +238,7 @@ export default class PracticeMaker {
       locale: merged.locale ?? 'en',
       complexity: merged.complexity ?? null,
       maxQ: options.maxQ ?? options.maxQuestions ??
-            merged.maxQ ?? merged.maxQuestions ?? null,
+        merged.maxQ ?? merged.maxQuestions ?? null,
       timer: merged.timer ?? null,
       shuffleQuestions: merged.shuffleQuestions ?? merged.shuffle ?? true,
       includeUserQuestions: options.includeUserQuestions ??
@@ -307,7 +307,7 @@ export default class PracticeMaker {
 
   // Dummy: locale changes don't affect UI text for now.
   // Kept so a real translation layer can be plugged back in later.
-  _applyLocale() {}
+  _applyLocale() { }
 
   _resetUI() {
     const mode = this._options.mode;
@@ -463,7 +463,6 @@ export default class PracticeMaker {
     this.prevBtn.disabled = isFirst;
     this.nextBtn.disabled = isLast;
 
-    this.nextBtn.classList.toggle('d-none', mode === 'QUIZ' && isLast);
 
     document.getElementById('quizSubmitBtn')
       .classList.toggle('d-none', mode !== 'QUIZ' || !isLast);
