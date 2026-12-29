@@ -377,7 +377,7 @@ export default class PracticeMaker {
 
   _pickQuestions(pool) {
     const max = Number(this._options.maxQ);
-    if (!max || pool.length <= max) return pool;
+    if (this._options.mode === 'PRACTICE' || !max || pool.length <= max) return pool;
 
     const unseen = this.shuffle(pool.filter(q => !this._seenIds.has(q.id)));
     const seen = this.shuffle(pool.filter(q => this._seenIds.has(q.id)));
