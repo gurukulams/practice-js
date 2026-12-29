@@ -416,6 +416,7 @@ export default class PracticeMaker {
     this.currentQuestionIndex = 0;
     this.userAnswers = {};
     this.results = [];
+    this.submitted = false;
     // Forget the question on screen so its old answer is not carried over.
     this.questionPane.question = null;
 
@@ -465,7 +466,7 @@ export default class PracticeMaker {
 
 
     document.getElementById('quizSubmitBtn')
-      .classList.toggle('d-none', mode !== 'QUIZ' || !isLast);
+      .classList.toggle('d-none', mode !== 'QUIZ' || !isLast || this.submitted);
 
     document.getElementById('questionCounter').textContent =
       `Q ${index + 1} / ${this.questions.length}`;
@@ -568,6 +569,8 @@ export default class PracticeMaker {
     });
 
     if (this._options.mode === 'QUIZ') {
+      this.submitted = true;
+      document.getElementById('quizSubmitBtn').classList.add('d-none');
       this.showResultGrid();
     }
   }
@@ -1025,9 +1028,6 @@ export default class PracticeMaker {
     content.classList.remove('d-none');
 
     this.setQuestion(index);
-
-    document.getElementById('quizSubmitBtn')
-      .classList.add('d-none');
 
     const question = this.questions[index];
     const answer = this.userAnswers[question.id] || '';
