@@ -504,9 +504,53 @@ export default class PracticeMaker {
     }
 
     if (mode === 'EDIT') this._updateEditBtn();
+
+    const reviewing = this._isReviewing();
+    this._lockAnswers(reviewing);
+    if (reviewing) this._showReview(index);
+  }
+
+  // True once the quiz is submitted and the results are on show.
+  _isReviewing() {
+    return this._options.mode === 'QUIZ' && this.submitted;
+  }
+
+  // `inert` blocks clicks, typing, focus and dragging inside the element.
+  _lockAnswers(locked) {
+    ['matcheContainer', 'answerContainer'].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) element.inert = locked;
+    });
+  }
+
+  // Shows the explanation and the result badge for one submitted question.
+  _showReview(index) {
+    const result = this.results[index];
+    if (!result) return;
+
+    this.doExplain(true);
+
+    const label = result.correct
+      ? this._labels.correct
+      : result.answered ? this._labels.wrong : this._labels.notAttempted;
+
+    const color = result.correct
+      ? 'btn-success'
+      : result.answered ? 'btn-danger' : 'btn-secondary';
+
+    this.explainToggleBtn.firstElementChild.textContent = label;
+    this.explainToggleBtn.classList.remove(
+      'btn-success',
+      'btn-danger',
+      'btn-secondary',
+      'd-none'
+    );
+    this.explainToggleBtn.classList.add(color);
   }
 
   _saveCurrentAnswer() {
+    if (this._isReviewing()) return;
+
     const question = this.questionPane.getQuestion?.();
     if (!question) return;
 
@@ -1047,36 +1091,6 @@ export default class PracticeMaker {
     content.classList.remove('d-none');
 
     this.setQuestion(index);
-
-    const question = this.questions[index];
-    const answer = this.userAnswers[question.id] || '';
-
-    if (answer) {
-      this._restoreAnswer(question, answer);
-    }
-
-    this.doExplain(true);
-
-    const result = this.results[index];
-
-    const label = result.correct
-      ? this._labels.correct
-      : result.answered ? this._labels.wrong : this._labels.notAttempted;
-
-    const color = result.correct
-      ? 'btn-success'
-      : result.answered ? 'btn-danger' : 'btn-secondary';
-
-    this.explainToggleBtn.firstElementChild.textContent = label;
-
-    this.explainToggleBtn.classList.remove(
-      'btn-success',
-      'btn-danger',
-      'btn-secondary',
-      'd-none'
-    );
-
-    this.explainToggleBtn.classList.add(color);
   }
 
   _restoreAnswer(question, answerText) {
