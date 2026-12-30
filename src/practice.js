@@ -241,7 +241,7 @@ export default class PracticeMaker {
       locale: merged.locale ?? 'en',
       complexity: merged.complexity ?? null,
       maxQ: options.maxQ ?? options.maxQuestions ??
-        merged.maxQ ?? merged.maxQuestions ?? null,
+        merged.maxQ ?? merged.maxQuestions ?? 25,
       timer: merged.timer ?? null,
       shuffleQuestions: merged.shuffleQuestions ?? merged.shuffle ?? true,
       includeUserQuestions: options.includeUserQuestions ??
@@ -377,7 +377,7 @@ export default class PracticeMaker {
 
   _pickQuestions(pool) {
     const max = Number(this._options.maxQ);
-    if (this._options.mode === 'PRACTICE' || !max || pool.length <= max) return pool;
+    if (this._options.mode !== 'QUIZ' || !max || pool.length <= max) return pool;
 
     const unseen = this.shuffle(pool.filter(q => !this._seenIds.has(q.id)));
     const seen = this.shuffle(pool.filter(q => this._seenIds.has(q.id)));
