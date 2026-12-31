@@ -169,6 +169,8 @@ await maker.setOptions({
 
 The timer is specified in seconds. In this example, the quiz duration is 15 minutes.
 
+When there are more than `maxQ` questions, a quiz takes an equal share from each chapter (question folder). A chapter with too few questions leaves its share to the others, and a retry shows a chapter's unseen questions first. With `shuffleQuestions: false`, chapters are not balanced.
+
 ### Edit Mode
 
 Allows users to create and edit questions.

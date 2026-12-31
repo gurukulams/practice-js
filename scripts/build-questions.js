@@ -404,109 +404,59 @@
    return question;
  }
  
- function autoFix(file, result, question) {
+ /**
+  * Removes duplicate choices from the markdown file and returns the question
+  * rebuilt from it. Anything else needs to be fixed by hand.
+  */
+ function autoFix(file, result) {
+   const { data, content } = matter(fs.readFileSync(file, "utf8"));
+ 
+   // Removing an entry would shift the choice/match pairs, so matches are left alone.
+   const fixable =
+     !data.matches &&
+     result.errors.every(
+       (err) =>
+         err.property === "instance.choices" && err.message.includes("duplicate")
+     );
+ 
+   if (!fixable) throwError(file, result);
+ 
    console.log("Auto fixing " + file);
-   let fixAvailable = false;
  
-   for (const err of result.errors) {
-     if (err.message.indexOf("duplicate") != -1) {
-       if (err.property === "instance.choices") {
-         question.choices = removeDuplicates(question.choices);
-       }
-       if (err.property === "instance.matches") {
-         question.matches = removeDuplicates(question.matches);
-       }
-       fixAvailable = true;
-     }
-   }
+   const answers = removeDuplicates(data.answers);
+   const choices = removeDuplicates(data.choices, answers);
  
-   if (fixAvailable) {
-     fixMarkdown(file, question);
-   } else {
-     throwError(file, result);
-   }
+   // gray-matter caches parsed data, so copy instead of mutating it.
+   const fixed = {
+     ...data,
+     ...(data.choices && { choices }),
+     ...(data.answers && { answers }),
+   };
+ 
+   fs.writeFileSync(file, matter.stringify(content, fixed), "utf8");
+   console.log(`Successfully wrote to: ${file}`);
+ 
+   const question = transformMarkdown(file);
+   const fixedResult = validate(question, schema);
+   if (!fixedResult.valid) throwError(file, fixedResult);
+ 
+   return question;
  }
  
  /**
-  * Creates Question Markdown File with separate Markdown Explanation block
-  * @param {string} file - Path to the file
-  * @param {object} question - The question object
+  * Drops repeated labels (ignoring case and surrounding spaces), along with any
+  * label already present in `exclude`.
   */
- function fixMarkdown(file, question) {
-   // 1. Separate choices into 'answers' and 'choices' (distractors)
-   const answers = question.choices
-     .filter((c) => c.answer === true)
-     .map((c) => c.label);
+ function removeDuplicates(items = [], exclude = []) {
+   const key = (item) => String(item).trim().toLowerCase();
+   const seen = new Set(exclude.map(key));
  
-   const distractors = question.choices
-     .filter((c) => c.answer === false || !c.answer)
-     .map((c) => c.label);
- 
-   // 1. Separate choices into 'answers' and 'choices' (distractors)
-   const matches = question.matches ? question.matches.map((c) => c.label) : [];
- 
-   // Extract tags, format strings/objects, and remove duplicates using Set
-   const rawTags =
-     question.tags && Array.isArray(question.tags)
-       ? question.tags.map((t) =>
-           typeof t === "object" ? t.label || t.name : t
-         )
-       : [];
- 
-   const tags = [...new Set(rawTags.map((tag) => tag.toString().trim()))].filter(
-     Boolean
-   );
- 
-   // 2. Prepare front-matter (Exclude explanation from here)
-   const data = {
-     choices: distractors,
-     ...(answers && answers.length > 0 && { answers }),
-     ...(matches && matches.length > 0 && { matches }),
-     ...(tags && tags.length > 0 && { tags }),
-   };
- 
-   // 3. Construct the body: Question + Explanation Code Block
-   let contentBody = `\n${question.question.trim()}\n`;
- 
-   if (question.explanation && question.explanation.trim() !== "") {
-     contentBody += `\n\`\`\`markdown\n${question.explanation.trim()}\n\`\`\`\n`;
-   }
- 
-   // 4. Use gray-matter to stringify the YAML and the new body
-   const output = matter.stringify(contentBody, data);
- 
-   // 5. Write to file
-   fs.writeFileSync(file, output, "utf8");
- 
-   console.log(`Successfully wrote to: ${file}`);
- }
- 
- function removeDuplicates(items) {
-   // 1. Prioritize 'true' answers and clean up labels
-   const cleanedChoices = items.map((c) => ({
-     ...c,
-     label: c.label.trim(), // Remove accidental trailing spaces
-   }));
- 
-   const prioritized = cleanedChoices.sort((a, b) => {
-     return (b.answer === true ? 1 : 0) - (a.answer === true ? 1 : 0);
+   return items.filter((item) => {
+     if (seen.has(key(item))) return false;
+     seen.add(key(item));
+     return true;
    });
- 
-   // 2. Filter using findIndex
-   const uniqueChoices = prioritized.filter((choice, index, self) => {
-     // We check if the current index is the FIRST time this label appears
-     const firstIndex = self.findIndex(
-       (c) => c.label.toLowerCase() === choice.label.toLowerCase()
-     );
-     return index === firstIndex;
-   });
- 
-   return uniqueChoices;
  }
- 
- // IMPORTANT: You must reassign the variable!
- // let myData = {...};
- // myData = removeDuplicateChoices(myData);
  
  function throwError(file, result) {
    console.error(`❌ Validation failed for: ${file}`);
@@ -602,13 +552,13 @@
        process.exit(1);
      }
  
-     const question = transformMarkdown(file);
+     let question = transformMarkdown(file);
      const result = validate(question, schema);
  
      if (!result.valid) {
        const isAutoFixMode = process.argv.includes("--auto-fix");
        if (isAutoFixMode) {
-         autoFix(file, result, question);
+         question = autoFix(file, result);
        } else {
          throwError(file, result);
        }

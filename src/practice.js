@@ -1,6 +1,7 @@
 import QuestionPane from "./components/QuestionPane";
 import AuthorPane from "./components/AuthorPane";
 import QuestionLoader from "./components/QuestionLoader";
+import pickQuestions from "./components/pickQuestions";
 import {
   loadUserQuestions,
   saveUserQuestion,
@@ -378,6 +379,10 @@ export default class PracticeMaker {
   _pickQuestions(pool) {
     const max = Number(this._options.maxQ);
     if (this._options.mode !== 'QUIZ' || !max || pool.length <= max) return pool;
+
+    if (this._options.shuffleQuestions) {
+      return pickQuestions(pool, max, this._seenIds, arr => this.shuffle(arr));
+    }
 
     const unseen = this.shuffle(pool.filter(q => !this._seenIds.has(q.id)));
     const seen = this.shuffle(pool.filter(q => this._seenIds.has(q.id)));
