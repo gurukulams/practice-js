@@ -618,7 +618,7 @@
      if (!locales[dir]) locales[dir] = {};
  
      if (locale === "default") {
-       grouped[dir][name] = question;
+       grouped[dir][name] = { id: name, ...question };
      } else {
        const basePath = path.join(QUESTIONS_DIR, dir, `${name}.md`);
        if (!fs.existsSync(basePath)) {
@@ -627,7 +627,7 @@
        }
  
        if (!locales[dir][locale]) locales[dir][locale] = {};
-       locales[dir][locale][name] = question;
+       locales[dir][locale][name] = { id: name, ...question };
      }
  
      pathMap.add(dir.split(path.sep).join(path.posix.sep));
